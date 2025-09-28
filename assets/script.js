@@ -747,6 +747,48 @@ console.log("Static site loaded!");
     });
   }
 
+  // Capture tab audio helper (used by both the button and YouTube load)
+  async function captureTabAudio() {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true
+      });
+      usingTab = true;
+      usingMic = false;
+
+      if (micStream) {
+        micStream.getTracks().forEach(t => t.stop());
+        micStream = null;
+      }
+
+      tabStream = stream;
+      if (!(stream.getAudioTracks && stream.getAudioTracks().length)) {
+        alert('No audio track captured. Enable "Share tab audio" in the picker.');
+      }
+
+      connectGraphForStream(stream);
+
+      const track = stream.getAudioTracks && stream.getAudioTracks()[0];
+      if (track) {
+        track.onended = () => {
+          usingTab = false;
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+          clearCanvas(1);
+        };
+      }
+
+      render();
+      playPauseBtn.disabled = false;
+      stopBtn.disabled = false;
+    } catch (err) {
+      alert('Tab audio capture was cancelled or not permitted.');
+    }
+  }
+
   // UI handlers
   window.addEventListener('resize', () => {
     const beforeMode = modeSelect.value;
@@ -848,7 +890,7 @@ console.log("Static site loaded!");
   });
 
   if (loadYoutubeBtn) {
-    loadYoutubeBtn.addEventListener('click', () => {
+    loadYoutubeBtn.addEventListener('click', async () => {
       const val = ytUrlInput && ytUrlInput.value.trim();
       const id = parseYouTubeId(val);
       if (!id) {
@@ -856,51 +898,14 @@ console.log("Static site loaded!");
         return;
       }
       createOrLoadPlayer(id);
+      // Immediately prompt to capture this tab's audio so the visualiser can react
+      await captureTabAudio();
     });
   }
 
   if (captureTabBtn) {
-    captureTabBtn.addEventListener('click', async () => {
-      try {
-        // Some browsers require video: true to capture audio; the user should pick this tab
-        const stream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
-          audio: {
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false
-          }
-        });
-        usingTab = true;
-        usingMic = false;
-
-        if (micStream) {
-          micStream.getTracks().forEach(t => t.stop());
-          micStream = null;
-        }
-
-        tabStream = stream;
-        connectGraphForStream(stream);
-
-        const track = stream.getAudioTracks()[0];
-        if (track) {
-          track.onended = () => {
-            // User stopped sharing
-            usingTab = false;
-            if (rafId) {
-              cancelAnimationFrame(rafId);
-              rafId = 0;
-            }
-            clearCanvas(1);
-          };
-        }
-
-        render();
-        playPauseBtn.disabled = false;
-        stopBtn.disabled = false;
-      } catch (err) {
-        alert('Tab audio capture was cancelled or not permitted.');
-      }
+    captureTabBtn.addEventListener('click', () => {
+      captureTabAudio();
     });
   }
 
