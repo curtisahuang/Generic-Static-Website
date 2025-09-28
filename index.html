@@ -67,9 +67,24 @@
 
         <button id="fsBtn" type="button" title="Toggle fullscreen">Fullscreen</button>
       </div>
+
+      <div class="row">
+        <label class="url">
+          YouTube URL
+          <input id="youtubeUrl" type="text" placeholder="https://www.youtube.com/watch?v=...">
+        </label>
+        <button id="loadYoutube" type="button">Load YouTube</button>
+        <button id="captureTabBtn" type="button" title="Capture this tab's audio for YouTube">Capture Tab Audio</button>
+      </div>
     </section>
 
     <canvas id="visualizer" class="visualizer" aria-label="Audio visualiser"></canvas>
+
+    <div id="ytContainer" class="yt-container hidden" aria-label="YouTube player">
+      <div class="yt-wrap">
+        <div id="ytPlayer"></div>
+      </div>
+    </div>
 
     <noscript>
       JavaScript is required for the audio visualiser.

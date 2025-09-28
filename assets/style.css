@@ -78,6 +78,7 @@ footer {
 
 .controls select,
 .controls input[type="range"],
+.controls input[type="text"],
 .controls button {
   appearance: none;
   outline: none;
@@ -90,8 +91,14 @@ footer {
   box-shadow: 0 1px 0 rgba(20, 22, 26, 0.02), 0 2px 9px rgba(43, 58, 98, 0.06);
 }
 
+.controls .url input {
+  min-width: 240px;
+  width: min(60vw, 420px);
+}
+
 .controls select:focus,
 .controls input[type="range"]:focus,
+.controls input[type="text"]:focus,
 .controls button:focus {
   border-color: #9eb6ff;
   box-shadow: 0 0 0 3px rgba(44, 123, 255, 0.18);
@@ -160,6 +167,31 @@ label.file span {
   border-radius: 0;
   box-shadow: none;
 }
+
+/* YouTube embed */
+.yt-container {
+  margin-top: 0.9rem;
+}
+.yt-wrap {
+  position: relative;
+  width: 100%;
+  padding-top: 56.25%;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 8px 22px rgba(16,24,40,0.25);
+}
+.yt-wrap iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  border-radius: 12px;
+}
+
+.hidden { display: none !important; }
 
 /* Range input */
 input[type="range"] {

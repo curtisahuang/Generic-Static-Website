@@ -8,6 +8,7 @@ console.log("Static site loaded!");
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const ctx = canvas.getContext('2d');
 
+  // Controls
   const fileInput = document.getElementById('fileInput');
   const micBtn = document.getElementById('micBtn');
   const playPauseBtn = document.getElementById('playPause');
@@ -18,28 +19,56 @@ console.log("Static site loaded!");
   const themeSelect = document.getElementById('themeSelect');
   const fsBtn = document.getElementById('fsBtn');
 
+  // YouTube controls
+  const ytUrlInput = document.getElementById('youtubeUrl');
+  const loadYoutubeBtn = document.getElementById('loadYoutube');
+  const captureTabBtn = document.getElementById('captureTabBtn');
+  const ytContainer = document.getElementById('ytContainer');
+
+  // Web Audio
   let audioCtx;
   let analyser;
   let sourceNode;
   let gainNode;
-  let micStream;
-  let usingMic = false;
 
+  // Streams
+  let micStream;
+  let tabStream;
+
+  // State
+  let usingMic = false;
+  let usingTab = false;
+
+  // Data
   let freqData;
   let timeData;
 
+  // Render
   let rafId;
   let gradient;
   let canvasW = 0;
   let canvasH = 0;
 
+  // Color animation
   let hueBase = 0;
+
+  // Spectrogram buffer
   let specCanvas = null, specCtx = null;
+
+  // Particles/Stars
+  const particles = [];
   const stars = [];
 
+  // File audio element
   const audioEl = new Audio();
   audioEl.preload = 'auto';
   audioEl.crossOrigin = 'anonymous';
+
+  // YouTube
+  let ytApiLoaded = false;
+  let ytApiReady = false;
+  let ytPlayer = null;
+  let pendingVideoId = null;
 
   function ensureAudioCtx() {
     if (!audioCtx) {
@@ -66,6 +95,14 @@ console.log("Static site loaded!");
     disconnectGraph();
     ensureAudioCtx();
     micStream = stream;
+    sourceNode = audioCtx.createMediaStreamSource(stream);
+    sourceNode.connect(analyser);
+    allocateDataArrays();
+  }
+
+  function connectGraphForStream(stream) {
+    disconnectGraph();
+    ensureAudioCtx();
     sourceNode = audioCtx.createMediaStreamSource(stream);
     sourceNode.connect(analyser);
     allocateDataArrays();
@@ -189,6 +226,7 @@ console.log("Static site loaded!");
     ctx.restore();
   }
 
+  // Visualisers
   function drawSpectrum(freq) {
     clearCanvas(0.16);
     const w = canvas.width / dpr;
@@ -199,7 +237,6 @@ console.log("Static site loaded!");
     const barWidth = (w / bars) * 0.72;
 
     ctx.save();
-    ctx.translate(0, 0);
     for (let i = 0; i < bars; i++) {
       const v = freq[i * step] / 255;
       const x = i * (w / bars) + ((w / bars) - barWidth) / 2;
@@ -365,8 +402,6 @@ console.log("Static site loaded!");
     ctx.restore();
   }
 
-  // Simple particle system driven by bass energy
-  const particles = [];
   function initParticles(count = 160) {
     particles.length = 0;
     const w = canvas.width / dpr;
@@ -594,7 +629,7 @@ console.log("Static site loaded!");
   function play() {
     ensureAudioCtx();
     audioCtx.resume();
-    if (usingMic) {
+    if (usingMic || usingTab) {
       if (!rafId) render();
       return;
     }
@@ -602,7 +637,7 @@ console.log("Static site loaded!");
   }
 
   function pause() {
-    if (usingMic) {
+    if (usingMic || usingTab) {
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
@@ -613,9 +648,19 @@ console.log("Static site loaded!");
   }
 
   function stop() {
-    if (usingMic) {
+    if (usingMic || usingTab) {
       if (rafId) cancelAnimationFrame(rafId);
       rafId = 0;
+      if (usingMic && micStream) {
+        micStream.getTracks().forEach(t => t.stop());
+        micStream = null;
+      }
+      if (usingTab && tabStream) {
+        tabStream.getTracks().forEach(t => t.stop());
+        tabStream = null;
+      }
+      usingMic = false;
+      usingTab = false;
       clearCanvas(1);
       return;
     }
@@ -636,6 +681,70 @@ console.log("Static site loaded!");
       if (doc.exitFullscreen) doc.exitFullscreen();
       else if ((doc).webkitExitFullscreen) (doc).webkitExitFullscreen();
     }
+  }
+
+  // YouTube IFrame API
+  function loadYouTubeApi() {
+    if (ytApiLoaded) return;
+    ytApiLoaded = true;
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(tag);
+    window.onYouTubeIframeAPIReady = () => {
+      ytApiReady = true;
+      if (pendingVideoId) createOrLoadPlayer(pendingVideoId);
+    };
+  }
+
+  function parseYouTubeId(url) {
+    if (!url) return null;
+    try {
+      const u = new URL(url);
+      if (u.hostname.includes('youtu.be')) {
+        const id = u.pathname.slice(1).split('/')[0];
+        return id || null;
+      }
+      if (u.hostname.includes('youtube.com')) {
+        if (u.searchParams.get('v')) return u.searchParams.get('v');
+        let m = u.pathname.match(/\/embed\/([\w-]{6,})/);
+        if (m) return m[1];
+        m = u.pathname.match(/\/shorts\/([\w-]{6,})/);
+        if (m) return m[1];
+      }
+    } catch {}
+    // maybe it's already an ID
+    if (/^[\w-]{6,}$/.test(url)) return url;
+    return null;
+  }
+
+  function createOrLoadPlayer(videoId) {
+    loadYouTubeApi();
+    pendingVideoId = videoId;
+    if (!ytApiReady) return;
+    if (ytContainer) ytContainer.classList.remove('hidden');
+
+    if (ytPlayer) {
+      ytPlayer.loadVideoById({ videoId });
+      return;
+    }
+    ytPlayer = new YT.Player('ytPlayer', {
+      width: '100%',
+      height: '100%',
+      videoId,
+      playerVars: {
+        autoplay: 0,
+        playsinline: 1,
+        modestbranding: 1,
+        rel: 0,
+        origin: location.origin
+      },
+      events: {
+        onReady: () => {},
+        onError: (e) => {
+          console.warn('YouTube player error', e && e.data);
+        }
+      }
+    });
   }
 
   // UI handlers
@@ -666,10 +775,15 @@ console.log("Static site loaded!");
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     usingMic = false;
+    usingTab = false;
     micBtn.classList.remove('active');
     if (micStream) {
       micStream.getTracks().forEach(t => t.stop());
       micStream = null;
+    }
+    if (tabStream) {
+      tabStream.getTracks().forEach(t => t.stop());
+      tabStream = null;
     }
 
     connectGraphForFile();
@@ -707,6 +821,11 @@ console.log("Static site loaded!");
         }
       }).then(stream => {
         usingMic = true;
+        usingTab = false;
+        if (tabStream) {
+          tabStream.getTracks().forEach(t => t.stop());
+          tabStream = null;
+        }
         micBtn.textContent = 'Mic On';
         micBtn.classList.add('active');
         playPauseBtn.disabled = false;
@@ -728,8 +847,65 @@ console.log("Static site loaded!");
     }
   });
 
+  if (loadYoutubeBtn) {
+    loadYoutubeBtn.addEventListener('click', () => {
+      const val = ytUrlInput && ytUrlInput.value.trim();
+      const id = parseYouTubeId(val);
+      if (!id) {
+        alert('Enter a valid YouTube URL or video ID.');
+        return;
+      }
+      createOrLoadPlayer(id);
+    });
+  }
+
+  if (captureTabBtn) {
+    captureTabBtn.addEventListener('click', async () => {
+      try {
+        // Some browsers require video: true to capture audio; the user should pick this tab
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
+        });
+        usingTab = true;
+        usingMic = false;
+
+        if (micStream) {
+          micStream.getTracks().forEach(t => t.stop());
+          micStream = null;
+        }
+
+        tabStream = stream;
+        connectGraphForStream(stream);
+
+        const track = stream.getAudioTracks()[0];
+        if (track) {
+          track.onended = () => {
+            // User stopped sharing
+            usingTab = false;
+            if (rafId) {
+              cancelAnimationFrame(rafId);
+              rafId = 0;
+            }
+            clearCanvas(1);
+          };
+        }
+
+        render();
+        playPauseBtn.disabled = false;
+        stopBtn.disabled = false;
+      } catch (err) {
+        alert('Tab audio capture was cancelled or not permitted.');
+      }
+    });
+  }
+
   playPauseBtn.addEventListener('click', () => {
-    if (usingMic) {
+    if (usingMic || usingTab) {
       if (rafId) pause();
       else play();
       playPauseBtn.textContent = rafId ? 'Pause' : 'Play';
