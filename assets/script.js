@@ -15,6 +15,8 @@ console.log("Static site loaded!");
   const modeSelect = document.getElementById('modeSelect');
   const smoothingSlider = document.getElementById('smoothing');
   const intensitySlider = document.getElementById('intensity');
+  const themeSelect = document.getElementById('themeSelect');
+  const fsBtn = document.getElementById('fsBtn');
 
   let audioCtx;
   let analyser;
@@ -30,6 +32,10 @@ console.log("Static site loaded!");
   let gradient;
   let canvasW = 0;
   let canvasH = 0;
+
+  let hueBase = 0;
+  let specCanvas = null, specCtx = null;
+  const stars = [];
 
   const audioEl = new Audio();
   audioEl.preload = 'auto';
@@ -62,7 +68,6 @@ console.log("Static site loaded!");
     micStream = stream;
     sourceNode = audioCtx.createMediaStreamSource(stream);
     sourceNode.connect(analyser);
-    // Do not route mic to speakers to avoid feedback
     allocateDataArrays();
   }
 
@@ -96,11 +101,76 @@ console.log("Static site loaded!");
     canvas.height = canvasH;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(dpr, dpr);
+    updateGradient();
+  }
 
+  function updateGradient() {
+    const rect = canvas.getBoundingClientRect();
+    const colors = getThemeColors(themeSelect ? themeSelect.value : 'aurora');
     gradient = ctx.createLinearGradient(0, 0, rect.width, 0);
-    gradient.addColorStop(0, '#7dd3fc');
-    gradient.addColorStop(0.5, '#a78bfa');
-    gradient.addColorStop(1, '#f472b6');
+    const n = colors.length - 1;
+    for (let i = 0; i <= n; i++) {
+      gradient.addColorStop(n ? i / n : 0, colors[i]);
+    }
+  }
+
+  function getThemeColors(theme) {
+    switch (theme) {
+      case 'sunset':
+        return ['#ff9a8b', '#fbd786', '#f7797d'];
+      case 'neon':
+        return ['#22d3ee', '#a3e635', '#facc15'];
+      case 'fire':
+        return ['#f59e0b', '#ef4444', '#dc2626'];
+      case 'ice':
+        return ['#60a5fa', '#22d3ee', '#a5b4fc'];
+      case 'rainbow': {
+        const h1 = hueBase % 360;
+        const h2 = (h1 + 90) % 360;
+        const h3 = (h1 + 180) % 360;
+        const h4 = (h1 + 270) % 360;
+        return [
+          `hsl(${h1}, 90%, 65%)`,
+          `hsl(${h2}, 90%, 65%)`,
+          `hsl(${h3}, 90%, 65%)`,
+          `hsl(${h4}, 90%, 65%)`
+        ];
+      }
+      case 'aurora':
+      default:
+        return ['#7dd3fc', '#a78bfa', '#f472b6'];
+    }
+  }
+
+  function hexToRgb(hex) {
+    const s = hex.replace('#', '');
+    const bigint = parseInt(s.length === 3 ? s.split('').map(c => c + c).join('') : s, 16);
+    return { r: (bigint >> 16) & 255, g: (bigint >> 8) & 255, b: bigint & 255 };
+  }
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function lerpColor(c1, c2, t) {
+    const a = typeof c1 === 'string' && c1.startsWith('#') ? hexToRgb(c1) : c1;
+    const b = typeof c2 === 'string' && c2.startsWith('#') ? hexToRgb(c2) : c2;
+    const r = Math.round(lerp(a.r, b.r, t));
+    const g = Math.round(lerp(a.g, b.g, t));
+    const b2 = Math.round(lerp(a.b, b.b, t));
+    return `rgb(${r}, ${g}, ${b2})`;
+  }
+
+  function colorAt(t) {
+    const theme = themeSelect ? themeSelect.value : 'aurora';
+    if (theme === 'rainbow') {
+      const h = (hueBase + t * 360) % 360;
+      return `hsl(${h}, 90%, 65%)`;
+    }
+    const cols = getThemeColors(theme);
+    if (cols.length === 1) return cols[0];
+    const p = Math.max(0, Math.min(0.9999, t));
+    const idx = Math.floor(p * (cols.length - 1));
+    const frac = p * (cols.length - 1) - idx;
+    return lerpColor(cols[idx], cols[Math.min(idx + 1, cols.length - 1)], frac);
   }
 
   function average(arr, start = 0, end = arr.length) {
@@ -237,6 +307,64 @@ console.log("Static site loaded!");
     ctx.restore();
   }
 
+  function drawGlow(freq) {
+    clearCanvas(0.1);
+    const w = canvas.width / dpr;
+    const h = canvas.height / dpr;
+
+    const bars = 110;
+    const step = Math.floor(freq.length / bars);
+    const barWidth = (w / bars) * 0.65;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < bars; i++) {
+      const v = freq[i * step] / 255;
+      const x = i * (w / bars) + ((w / bars) - barWidth) / 2;
+      const bh = Math.max(1.5, (v ** 1.2) * (h - 30));
+      const y = h - bh;
+      const r = 6;
+      const t = i / (bars - 1);
+      const col = colorAt(t);
+      ctx.shadowBlur = 18 + v * 38;
+      ctx.shadowColor = col;
+      ctx.fillStyle = col;
+      roundRect(ctx, x, y, barWidth, bh, r);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawRings(freq) {
+    clearCanvas(0.12);
+    const w = canvas.width / dpr;
+    const h = canvas.height / dpr;
+    const cx = w / 2;
+    const cy = h / 2;
+    const rings = 6;
+    const minR = Math.min(w, h) * 0.14;
+    const maxR = Math.min(w, h) * 0.46;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < rings; i++) {
+      const start = Math.floor((i / rings) * freq.length);
+      const end = Math.floor(((i + 1) / rings) * freq.length);
+      const energy = average(freq, start, end) / 255;
+      const radius = minR + (i / (rings - 1)) * (maxR - minR);
+      const col = colorAt(i / (rings - 1));
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2 + energy * 18;
+      ctx.shadowBlur = 12 + energy * 34;
+      ctx.shadowColor = col;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // Simple particle system driven by bass energy
   const particles = [];
   function initParticles(count = 160) {
@@ -308,6 +436,103 @@ console.log("Static site loaded!");
     ctx.restore();
   }
 
+  // Starfield mode
+  function initStars(count = 220) {
+    stars.length = 0;
+    const w = canvas.width / dpr;
+    const h = canvas.height / dpr;
+    const cx = w / 2, cy = h / 2;
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const r = Math.random() * 12;
+      const speed = 0.4 + Math.random() * 1.2;
+      stars.push({
+        x: cx + Math.cos(angle) * r,
+        y: cy + Math.sin(angle) * r,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: 0.6 + Math.random() * 1.6,
+        t: Math.random()
+      });
+    }
+  }
+
+  function drawStarfield(freq) {
+    const w = canvas.width / dpr;
+    const h = canvas.height / dpr;
+    const cx = w / 2, cy = h / 2;
+
+    clearCanvas(0.12);
+    const bass = average(freq, 0, Math.max(8, Math.floor(freq.length * 0.08))) / 255;
+
+    if (!stars.length) initStars();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
+      const sp = 0.7 + bass * 3.0;
+      s.x += s.vx * sp;
+      s.y += s.vy * sp;
+
+      const dx = s.x - cx, dy = s.y - cy;
+      const maxDist = Math.max(w, h);
+      if (dx * dx + dy * dy > (maxDist * maxDist)) {
+        const angle = Math.random() * Math.PI * 2;
+        const r = Math.random() * 10;
+        const base = 0.4 + Math.random() * 1.2;
+        s.x = cx + Math.cos(angle) * r;
+        s.y = cy + Math.sin(angle) * r;
+        s.vx = Math.cos(angle) * base;
+        s.vy = Math.sin(angle) * base;
+        s.size = 0.6 + Math.random() * 1.6;
+        s.t = Math.random();
+      }
+
+      const col = colorAt(s.t);
+      ctx.fillStyle = col;
+      ctx.shadowBlur = 8 + bass * 24;
+      ctx.shadowColor = col;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.size * (0.6 + bass * 1.8), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Spectrogram mode
+  function initSpectrogramBuffer() {
+    const w = Math.floor(canvas.width / dpr);
+    const h = Math.floor(canvas.height / dpr);
+    specCanvas = document.createElement('canvas');
+    specCanvas.width = w;
+    specCanvas.height = h;
+    specCtx = specCanvas.getContext('2d');
+    specCtx.fillStyle = '#000';
+    specCtx.fillRect(0, 0, w, h);
+  }
+
+  function drawSpectrogram(freq) {
+    const w = Math.floor(canvas.width / dpr);
+    const h = Math.floor(canvas.height / dpr);
+    if (!specCanvas || specCanvas.width !== w || specCanvas.height !== h) {
+      initSpectrogramBuffer();
+    }
+
+    specCtx.drawImage(specCanvas, -1, 0);
+    for (let y = 0; y < h; y++) {
+      const k = Math.floor((1 - y / h) * (freq.length - 1));
+      const v = freq[k] / 255;
+      const col = colorAt(v);
+      specCtx.fillStyle = col;
+      specCtx.globalAlpha = 0.35 + v * 0.65;
+      specCtx.fillRect(w - 1, y, 1, 1);
+    }
+
+    clearCanvas(0.08);
+    ctx.drawImage(specCanvas, 0, 0, w, h);
+  }
+
   function roundRect(c, x, y, w, h, r) {
     r = Math.min(r, w * 0.5, h * 0.5);
     c.beginPath();
@@ -328,6 +553,11 @@ console.log("Static site loaded!");
     analyser.getByteFrequencyData(freqData);
     analyser.getByteTimeDomainData(timeData);
 
+    if (themeSelect && themeSelect.value === 'rainbow') {
+      hueBase = (hueBase + 0.8) % 360;
+      updateGradient();
+    }
+
     const mode = modeSelect.value;
     switch (mode) {
       case 'waveform':
@@ -341,6 +571,18 @@ console.log("Static site loaded!");
         break;
       case 'particles':
         drawParticles(freqData);
+        break;
+      case 'glow':
+        drawGlow(freqData);
+        break;
+      case 'rings':
+        drawRings(freqData);
+        break;
+      case 'starfield':
+        drawStarfield(freqData);
+        break;
+      case 'spectrogram':
+        drawSpectrogram(freqData);
         break;
       default:
         drawSpectrum(freqData);
@@ -384,14 +626,40 @@ console.log("Static site loaded!");
     clearCanvas(1);
   }
 
+  function toggleFullscreen() {
+    const doc = document;
+    if (!doc.fullscreenElement && !(doc).webkitFullscreenElement) {
+      const el = canvas;
+      if (el.requestFullscreen) el.requestFullscreen();
+      else if ((el).webkitRequestFullscreen) (el).webkitRequestFullscreen();
+    } else {
+      if (doc.exitFullscreen) doc.exitFullscreen();
+      else if ((doc).webkitExitFullscreen) (doc).webkitExitFullscreen();
+    }
+  }
+
   // UI handlers
   window.addEventListener('resize', () => {
     const beforeMode = modeSelect.value;
     setCanvasSize();
-    // re-init gradient based visuals
     if (beforeMode === 'particles') {
       initParticles();
+    } else if (beforeMode === 'starfield') {
+      initStars();
+    } else if (beforeMode === 'spectrogram') {
+      initSpectrogramBuffer();
     }
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    setCanvasSize();
+    if (fsBtn) fsBtn.textContent = document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen';
+  });
+
+  canvas.addEventListener('dblclick', toggleFullscreen);
+  if (fsBtn) fsBtn.addEventListener('click', toggleFullscreen);
+  document.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'f') toggleFullscreen();
   });
 
   fileInput.addEventListener('change', (e) => {
@@ -475,7 +743,10 @@ console.log("Static site loaded!");
   stopBtn.addEventListener('click', stop);
 
   modeSelect.addEventListener('change', () => {
-    if (modeSelect.value === 'particles') initParticles();
+    const v = modeSelect.value;
+    if (v === 'particles') initParticles();
+    if (v === 'starfield') initStars();
+    if (v === 'spectrogram') initSpectrogramBuffer();
   });
 
   smoothingSlider.addEventListener('input', () => {
@@ -485,6 +756,13 @@ console.log("Static site loaded!");
   intensitySlider.addEventListener('input', () => {
     if (gainNode) gainNode.gain.value = parseFloat(intensitySlider.value);
   });
+
+  if (themeSelect) {
+    themeSelect.addEventListener('change', () => {
+      updateGradient();
+      if (!rafId) clearCanvas(1);
+    });
+  }
 
   // initial
   setCanvasSize();
