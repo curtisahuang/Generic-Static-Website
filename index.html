@@ -3,13 +3,59 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>My Static Site</title>
+  <title>Audio Visualiser</title>
   <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
+  <header>
+    <h1>Audio Visualiser</h1>
+    <p>Load a track or use your microphone, then pick a visualiser.</p>
+  </header>
+
   <main>
-    <h1>Welcome to Your Static Site</h1>
+    <section class="controls">
+      <div class="row">
+        <label class="file">
+          <input type="file" id="fileInput" accept="audio/*">
+          <span>Select Audio</span>
+        </label>
+
+        <button id="micBtn" class="secondary" type="button" title="Toggle microphone input">Use Microphone</button>
+        <button id="playPause" type="button" disabled>Play</button>
+        <button id="stopBtn" type="button" disabled>Stop</button>
+      </div>
+
+      <div class="row">
+        <label>
+          Visualiser
+          <select id="modeSelect">
+            <option value="spectrum">Spectrum Bars</option>
+            <option value="waveform">Waveform</option>
+            <option value="radial">Radial Bars</option>
+            <option value="mirror">Mirror Bars</option>
+            <option value="particles">Particles</option>
+          </select>
+        </label>
+
+        <label>
+          Smoothing
+          <input id="smoothing" type="range" min="0" max="0.95" step="0.01" value="0.7">
+        </label>
+
+        <label>
+          Intensity
+          <input id="intensity" type="range" min="0.5" max="3" step="0.1" value="1">
+        </label>
+      </div>
+    </section>
+
+    <canvas id="visualizer" class="visualizer" aria-label="Audio visualiser"></canvas>
+
+    <noscript>
+      JavaScript is required for the audio visualiser.
+    </noscript>
   </main>
+
   <footer>
     <p>&copy; 2025 Your Name</p>
   </footer>
